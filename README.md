@@ -8,9 +8,9 @@ Event study designs estimate period-specific treatment effects β̂\_t with know
 |---|---|
 | Level MSE (β̂\_t vs true β\_t) | 80% reduction vs raw estimates |
 | Derivative MSE (Δβ̂\_t vs true Δβ\_t) | 98% reduction vs raw estimates |
-| Parallel trends power (anticipation) | 13.3% vs 9.0% (raw Wald), bootstrap-calibrated at 5% |
-| Parallel trends power (small pretrend) | 6.3% vs 4.8% (raw Wald) |
-| Size under null | 4.2% (correctly sized with bootstrap calibration) |
+| Anticipation at N = 200, σ = 1 | 14.7% derivative vs 10.7% raw Wald |
+| Step inside the window | 27.6% derivative vs 95.4% Kalman Wald |
+| Constant offset | 4.8% derivative (same as null) vs 98.9% Kalman Wald |
 
 ## Why This Works
 
@@ -18,7 +18,7 @@ Event study designs estimate period-specific treatment effects β̂\_t with know
 
 2. **Joint estimation of level and derivative.** The state vector is \[β\_t, Δβ\_t\]. The smoother gives you the rate of change of the treatment effect for free — and with 98% lower MSE than finite-differencing the raw estimates.
 
-3. **The derivative-based parallel trends test.** Rather than testing whether pre-treatment β̂\_t are jointly zero (low power because the estimates are noisy), we test whether the smoothed Δβ̂\_t are jointly zero. The test achieves correct size and modest power improvements over the raw Wald test.
+3. **Pre-treatment tests.** A common offset leaves every fitted slope unchanged. A level test can detect it when zero is meaningful.
 
 ## Repository Structure
 
@@ -83,16 +83,11 @@ Q = diag(q_ℓ, q_s)       # process noise (tuning parameter)
 R_t = σ̂²_t               # KNOWN from TWFE regression
 ```
 
-### Bootstrap Inference
+### Conditional Monte Carlo inference
 
-The Kalman smoother induces serial correlation in the smoothed estimates, invalidating chi-squared critical values. We use a parametric bootstrap under H₀: β\_t = 0:
+Run `python scripts/paper_simulation.py --inference-only` from the repository root. Each of 1,000 trials holds its pre-treatment standard errors fixed for 499 independent Gaussian null paths. A statistic rejects if at most 24 simulated values equal or exceed it. This controls size at 5% under the specified independent Gaussian model. Correlated estimates require joint draws and estimated standard errors need validation.
 
-1. Draw β̂\_t^(b) ~ N(0, σ̂²\_t) for b = 1, ..., B
-2. Apply Kalman smoother to each draw
-3. Compute test statistic for each draw
-4. Use the (1-α) quantile as the critical value
-
-This yields exact size control because the null DGP is fully specified.
+Table 2 and Figure 3 use seed 54321. The calibration CSV includes two more reference seeds for the same observations, differences from raw Wald and paired Monte Carlo standard errors. The legacy CSV records the superseded pooled cutoffs. Its level shift was 0.2 for ten periods and zero for two (now internal step).
 
 ## Connections to Related Work
 
@@ -112,7 +107,7 @@ Our approach is complementary to Rambachan–Roth: they ask "how sensitive are c
 
 - **Process noise Q.** The choice of Q = diag(q\_ℓ, q\_s) is a tuning parameter analogous to bandwidth in nonparametric regression. We provide recommended defaults and urge sensitivity analysis. Marginal likelihood or cross-validation selection of Q is a natural extension.
 
-- **Test power is modest.** With proper pre-only smoothing (required to avoid backward propagation of post-treatment signal), the Kalman-based tests achieve only modest power improvements over the raw Wald test. The main contribution is in estimation, not hypothesis testing.
+- **Power depends on the path.** Doubling the noise cuts the derivative advantage over raw Wald for anticipation from 4.0 to 0.1 percentage point.
 
 ## Origin
 

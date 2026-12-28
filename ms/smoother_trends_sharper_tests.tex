@@ -25,7 +25,7 @@
 \maketitle
 
 \begin{abstract}
-Event study designs estimate a sequence of period-specific treatment effects $\hat{\beta}_t$ with known standard errors that vary across periods. We propose treating the $\hat{\beta}_t$ sequence as observations from a local linear trend state-space model and applying the Rauch--Tung--Striebel (Kalman) smoother---both in continuous form and in a piecewise form that breaks the state transition at the treatment date---to recover the underlying treatment effect trajectory and its derivative. The Kalman smoother reduces level MSE by 62--82\% (and by 79\% even for sharp step-function effects under piecewise smoothing) relative to raw estimates, substantially outperforming competitive baselines including James--Stein shrinkage (48\%), empirical Bayes (25\%), and Savitzky--Golay (56\%). The gains are largest for derivative estimation, where the Kalman smoother achieves 78--99\% MSE reduction versus 47\% for James--Stein and 74\% for Savitzky--Golay. Bootstrap-calibrated tests based on the pre-treatment Kalman-smoothed estimates achieve exact size control and consistent power improvements over the standard Wald test for detecting both trending and level-shift pre-trend violations.
+Event study designs estimate a sequence of period-specific treatment effects $\hat{\beta}_t$ with known standard errors that vary across periods. We propose treating the $\hat{\beta}_t$ sequence as observations from a local linear trend state-space model and applying the Rauch--Tung--Striebel (Kalman) smoother---both in continuous form and in a piecewise form that breaks the state transition at the treatment date---to recover the underlying treatment effect trajectory and its derivative. The Kalman smoother reduces level MSE by 62--82\% (and by 79\% even for sharp step-function effects under piecewise smoothing) relative to raw estimates, substantially outperforming competitive baselines including James--Stein shrinkage (48\%), empirical Bayes (25\%), and Savitzky--Golay (56\%). The gains are largest for derivative estimation, where the Kalman smoother achieves 78--99\% MSE reduction versus 47\% for James--Stein and 74\% for Savitzky--Golay. At baseline, a pre-treatment slope test detects 14.7\% of simulated anticipation paths versus 10.7\% for the raw Wald test. Its rejection rate for a constant offset equals its false positive rate.
 \end{abstract}
 
 \section{Introduction}
@@ -34,11 +34,11 @@ Event study designs are among the most widely used tools in applied economics. T
 
 We observe that the sequence $\{\hat{\beta}_t\}$ is, by construction, a noisy time series with known, heteroskedastic observation noise: each $\hat{\beta}_t$ is normally distributed around the true $\beta_t$ with variance $\hat{\sigma}^2_t$ from the regression. The true treatment effect trajectory is a smooth function of time---evolving according to adoption, behavioral adjustment, or institutional change. This is precisely the setting for which the Kalman filter and smoother were designed: recovering a smooth latent state from noisy observations with known measurement error.
 
-Our contribution is to formalize this connection, implement the Rauch--Tung--Striebel (RTS) smoother for event study coefficients, and demonstrate that it substantially outperforms not only raw estimates but also the natural competing approaches---parametric trend models, James--Stein shrinkage, empirical Bayes, and Savitzky--Golay---for estimation, with modest gains for parallel trends testing. The key advantage is that the Kalman smoother uses the \emph{known heteroskedastic standard errors} to adapt its smoothing intensity period by period, while simultaneously estimating the treatment effect level and its rate of change.
+Our contribution is to formalize this connection, implement the Rauch--Tung--Striebel (RTS) smoother for event study coefficients, and demonstrate that it substantially outperforms not only raw estimates but also the natural competing approaches---parametric trend models, James--Stein shrinkage, empirical Bayes, and Savitzky--Golay---for estimation, with power gains that depend on the pre-treatment path. The key advantage is that the Kalman smoother uses the \emph{known heteroskedastic standard errors} to adapt its smoothing intensity period by period, while simultaneously estimating the treatment effect level and its rate of change.
 
 \subsection{Related Work}
 
-\citet{roth2022pretest} shows that pre-testing for parallel trends conditions the analysis on having passed a low-power test, inducing bias. \citet{rambachan2023more} propose sensitivity analyses that relax parallel trends to allow for bounded violations. \citet{freyaldenhoven2019pre} develop methods to detect and correct for pre-trends using instrumental variables. \citet{borusyak2024revisiting} derive the efficient imputation estimator for event studies under treatment effect heterogeneity. Our approach is complementary: we improve the efficiency of whatever $\hat{\beta}_t$ sequence the researcher produces, and provide a correctly-sized parallel trends test with modest power improvements.
+\citet{roth2022pretest} shows that pre-testing for parallel trends conditions the analysis on having passed a low-power test, inducing bias. \citet{rambachan2023more} propose sensitivity analyses that relax parallel trends to allow for bounded violations. \citet{freyaldenhoven2019pre} develop methods to detect and correct for pre-trends using instrumental variables. \citet{borusyak2024revisiting} derive the efficient imputation estimator for event studies under treatment effect heterogeneity. We study estimation under smoothness and compare five tests under a specified Gaussian null.
 
 State-space models and the Kalman filter have a long history in time series econometrics \citep{harvey1989forecasting, durbin2012time}. \citet{harvey1985trends} showed that the Hodrick--Prescott filter is a special case of the Kalman smoother. Our contribution applies this insight to event study coefficients, where the observation noise is known from the regression rather than estimated---a structural advantage that distinguishes this application from generic time series smoothing.
 
@@ -69,7 +69,7 @@ Within the pre-treatment regime ($t \le T_{\rm pre}$) and within the post-treatm
 Assumption~\ref{a:smooth} encodes the prior that treatment effects evolve according to economic dynamics. When treatment onset produces an immediate discrete jump at $t = T_{\rm pre} + 1$, smoothness holds \emph{within} the pre- and post-treatment regimes rather than across the treatment threshold; we accommodate this directly via a piecewise RTS smoother that breaks the state transition at the treatment date.
 
 \begin{remark}[Smoothness Governs Estimation, Not Identification]
-The smoothness assumption is a regularization prior for \emph{estimation}, not an identifying assumption. Identification of period-specific treatment effects still rests entirely on the parallel trends and no-anticipation assumptions of the underlying DiD design. The bootstrap-calibrated pre-trend test draws from the null sampling distribution under $H_0$, not from the state-space model. Smoothing improves MSE under Assumption~\ref{a:smooth}, while the causal interpretation of $\beta_t$ derives from the research design.
+The smoothness assumption is a regularization prior for \emph{estimation}, not an identifying assumption. Identification of period-specific treatment effects still rests entirely on the parallel trends and no-anticipation assumptions of the underlying DiD design. The simulation-calibrated pre-trend test draws from the null sampling distribution under $H_0$, not from the state-space model. Smoothing improves MSE under Assumption~\ref{a:smooth}, while the causal interpretation of $\beta_t$ derives from the research design.
 \end{remark}
 
 \section{The Kalman Smoother for Event Studies}
@@ -132,32 +132,37 @@ The key distinctions of the Kalman smoother relative to these baselines are: (i)
 
 \section{Inference}\label{sec:inference}
 
-\subsection{Bootstrap-Calibrated Tests}
+\subsection{Conditional Monte Carlo Tests}
 
-The Kalman smoother induces serial correlation that invalidates chi-squared critical values. We propose bootstrap calibration, plus a new derivative-based test.
+Smoothing correlates estimates across periods. We calibrate each statistic using the same simulated null paths.
 
-\paragraph{Wald tests.} The \emph{raw Wald} test uses $W = \sum_{t \le T_{\rm pre}} (\hat{\beta}_t / \hat{\sigma}_t)^2$. The \emph{Kalman Wald} test replaces $\hat{\beta}_t$ with smoothed $\hat{\beta}^{\rm KS}_t$ and their posterior SEs. The \emph{parametric slope} test uses the $t$-statistic on $b$ from the WLS fit. The \emph{EB Wald} test uses EB-shrunk estimates.
+\paragraph{Wald tests.} The \emph{raw Wald} test uses $W = \sum_{t \le T_{\rm pre}} (\hat{\beta}_t / \hat{\sigma}_t)^2$. The \emph{Kalman Wald} test replaces $\hat{\beta}_t$ with smoothed $\hat{\beta}^{\rm KS}_t$ and their posterior SEs. The \emph{parametric slope} test uses the squared $t$-statistic on $b$ from the WLS fit. The \emph{EB Wald} test uses EB-shrunk estimates.
 
 \paragraph{Derivative-based test (new).} We propose
 \begin{equation}\label{eq:deriv_test}
 D_{\rm KS} = \sum_{t=1}^{T_{\rm pre}} \left(\frac{\widehat{\Delta\beta}^{\rm KS}_t}{\sqrt{[\mathbf{P}_{t|T_{\rm pre}}]_{22}}}\right)^2.
 \end{equation}
-This test is sensitive to trending violations---precisely the anticipation effects most concerning for identification. However, the derivative test has zero power against pre-period level shifts: a constant has zero derivative, so discrete jumps in the pre-period are invisible to this test. When anticipation takes the form of a level shift rather than a trending violation, researchers should combine the derivative test with a level-based test such as the Kalman Wald or raw Wald.
+Adding a constant to every pre-treatment observation moves the initial level by that constant. The innovations and fitted slopes remain unchanged. The derivative test therefore rejects a constant offset at its null rate. A step inside the window changes the observations relative to one another and can change the slopes. A level test checks departures from a fixed zero. Our simulated window has no mechanically normalized reference coefficient.
 
 \paragraph{Pre-treatment smoothing for valid inference.} A critical implementation detail: for parallel trends testing, the Kalman smoother must run on \emph{pre-treatment periods only}. Running the smoother on all $T$ periods and extracting pre-treatment values would invalidate the test because the RTS backward pass propagates post-treatment signal into pre-treatment smoothed estimates. Under any real treatment effect, this contamination creates spurious pre-trends, causing severe size distortion. By smoothing only $\{\hat{\beta}_1, \ldots, \hat{\beta}_{T_{\rm pre}}\}$, we ensure the test statistic depends only on pre-treatment data.
 
-\paragraph{Parametric bootstrap.} For any test statistic $S$: (i) draw $\hat{\beta}^{(b)}_t \sim N(0, \hat{\sigma}^2_t)$ for $b = 1, \ldots, B$ under $H_0$; (ii) compute $S^{(b)}$; (iii) reject if the observed $S$ exceeds the $(1-\alpha)$ quantile of $\{S^{(b)}\}$. This yields exact size because the null DGP is fully specified.
+\paragraph{Conditional calibration.} For each sample, fix its pre-treatment standard errors and draw $B=499$ independent zero-mean Gaussian paths with those diagonal variances. Apply the same statistic $S$ to each path and the observation. Reject when
+\[
+p=\frac{1+\sum_{b=1}^B \mathbf{1}\{S_b\ge S_{\rm obs}\}}{B+1}\le 0.05.
+\]
 
 \begin{proposition}[Size Control]\label{prop:size}
-The bootstrap-calibrated test has rejection probability $\alpha + O(B^{-1/2})$ under $H_0$ and Assumptions~\ref{a:normal}--\ref{a:known_se}. This follows from the parametric bootstrap being exact when the null DGP is correctly specified \citep{efron1994introduction}.
+If the observed path and the reference paths are exchangeable under the null conditional on the standard errors, the rejection probability is at most $5\%$. With no ties, symmetry makes the observed descending rank uniform on $1,\ldots,500$. Exactly 25 ranks reject. Counting ties against rejection can only lower this probability.
 \end{proposition}
+
+This argument requires the correct conditional law. With correlated coefficients one must draw from the joint null distribution. Estimated covariance matrices need separate validation. We fix process variances in advance. Any tuning on the observed path would have to be repeated on each reference path.
 
 
 \section{Monte Carlo Evidence}\label{sec:mc}
 
 \subsection{Design}
 
-We set $T_{\rm pre} = T_{\rm post} = 12$. Treatment effects follow five patterns: \emph{no effect} ($\beta_t = 0$), \emph{gradual} (exponential ramp-up), \emph{immediate} (step function), \emph{fadeout} (exponential decay), and \emph{anticipation} (small pre-trend starting 3 periods before treatment). Standard errors are heteroskedastic (inflated in early and late periods). We consider four configurations: $(N, \sigma) \in \{(200, 1), (500, 1), (200, 2), (100, 1)\}$. Results are based on 1{,}000 simulations with $B = 499$ bootstrap draws.
+We set $T_{\rm pre} = T_{\rm post} = 12$. Treatment effects follow five patterns: \emph{no effect} ($\beta_t = 0$), \emph{gradual} (exponential ramp-up), \emph{immediate} (step function), \emph{fadeout} (exponential decay), and \emph{anticipation} (small pre-trend starting 3 periods before treatment). Standard errors are heteroskedastic (inflated in early and late periods). We consider four configurations: $(N, \sigma) \in \{(200, 1), (500, 1), (200, 2), (100, 1)\}$. Results are based on 1{,}000 simulations with $B = 499$ conditional draws per sample for testing.
 
 \subsection{Illustrative Example}
 
@@ -199,25 +204,27 @@ Figure~\ref{fig:mse} shows that these gains persist across sample sizes and nois
 
 \subsection{Size and Power of Pre-Trend Tests}
 
-Table~\ref{tab:sizepower} reports bootstrap-calibrated rejection rates at the 5\% level.
+Table~\ref{tab:sizepower} pairs the tests on the same noise realizations and reference paths within each sample.
 
 \begin{table}[H]
 \centering
-\caption{Bootstrap-Calibrated Size and Power (5\% level, 1{,}000 simulations)}\label{tab:sizepower}
-\input{../tabs/table2_size_power.tex}
+\caption{Conditional Monte Carlo Size and Power (5\% level, 1{,}000 simulations)}\label{tab:sizepower}
+\resizebox{\linewidth}{!}{\input{../tabs/table2_size_power.tex}}
 
 \medskip
-{\footnotesize ``No effect'' column reports size (nominal 5\%). Remaining columns report power. ``Sm.\ pretrend'' is a violation of 0.015 per period for 4 pre-treatment periods.}
+{\footnotesize Null uses zero throughout. Small trend rises by 0.015 in each of the last four periods and anticipation by 0.05 in each of the last three. Step equals 0.2 for ten periods and zero for two. Offset equals 0.2 for all twelve.}
 \end{table}
 
-Under no effect, all tests are correctly sized (Raw Wald 3.8\%, Kalman deriv 4.2\%, Kalman Wald 5.3\%). Against the anticipation pattern, the Kalman derivative and Kalman Wald tests achieve 13.3\% and 13.1\% power respectively, compared to 9.0\% for the raw Wald---a modest but consistent improvement (and at $N = 500$, 35.5\% and 32.6\% vs.\ 24.8\% for the raw Wald). Against a persistent pre-period level shift, the Kalman Wald test achieves substantially higher power than the raw Wald test across all configurations: 96.0\% vs.\ 77.1\% at $(200, 1)$, 79.6\% vs.\ 46.4\% at $(100, 1)$, and 49.4\% vs.\ 20.7\% at $(200, 2)$---more than doubling power in noisy samples by projecting out high-frequency period-to-period noise while accumulating persistent deviations from zero. As expected from Section~\ref{sec:inference}, the derivative test is designed for trending rather than constant level-shift violations, motivating the joint inspection of both statistics.
+At $(N,\sigma)=(200,1)$, null rejection rates range from 4.2\% to 5.7\%. For anticipation, the derivative test rejects 14.7\% of paths versus 10.7\% for raw Wald, a difference of 4.0 percentage points (paired Monte Carlo standard error 1.24 points). Repeating only the reference draws gives differences of 4.1 and 4.4 points. These repeats share observations. At twice the noise level the primary difference falls to 0.1 point.
+
+For the internal step, rejection rates are 27.6\% for the derivative test, 79.0\% for raw Wald and 95.4\% for Kalman Wald. For the constant offset the corresponding rates are 4.8\%, 88.1\% and 98.9\%. A researcher concerned about a common departure from zero needs a level statistic. Choosing the most favorable of several tests after observing the data would require joint calibration.
 
 Figure~\ref{fig:sizepower} shows power across configurations.
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{../figs/paper_fig3.pdf}
-\caption{(a) Size and power at baseline. (b) Power against anticipation across configurations. The Kalman-based tests achieve modest but consistent power improvements while maintaining correct size.}
+\caption{(a) Size and power at baseline. (b) Power against anticipation across configurations.}
 \label{fig:sizepower}
 \end{figure}
 
@@ -286,13 +293,13 @@ can be maximized over $\mathbf{Q}$ to select the process noise automatically, el
 
 \paragraph{Why not parametric trends?} A linear trend model works when the pre-trend is linear, but fails catastrophically otherwise (MSE 4$\times$ worse than raw for the gradual pattern). The Kalman smoother's nonparametric flexibility avoids this risk.
 
-\paragraph{Pre-testing concerns.} \citet{roth2022pretest} shows that conditioning on passing a pre-test distorts inference. Our test detects slightly more violations, though the power gains are modest. However, violations that survive our test are precisely those the smoother has shrunk the most, raising questions about the interaction between power gains and conditioning bias that warrant further investigation. Researchers concerned about conditioning bias should consider sensitivity analysis \citep{rambachan2023more} rather than relying solely on pre-tests, regardless of which test statistic is used.
+\paragraph{Pre-testing concerns.} \citet{roth2022pretest} shows that conditioning on passing a pre-test distorts inference. Passing any of these tests leaves substantial room for violations. Sensitivity analysis remains important.
 
 \paragraph{Duality with \citet{rambachan2023more}.} Our state-space model and the sensitivity analysis of \citet{rambachan2023more} share a direct mathematical duality. Their smoothness class $\Delta^{\rm SD}(M)$ bounds the $L_\infty$ norm of the second difference of the confounding trend, $|(\delta_{t+1} - \delta_t) - (\delta_t - \delta_{t-1})| \le M$. In our local linear trend state-space model (when $q_\ell = 0$), the slope transition places a Gaussian prior on that exact second difference, $\Delta^2 \beta_{t+1} = w_{2,t} \sim \mathcal{N}(0, q_s)$, penalizing its $L_2$ norm with weight $1/q_s$. Thus \citet{rambachan2023more} bound worst-case identification bias under an $L_\infty$ smoothness restriction on unobserved confounding, whereas the Kalman smoother minimizes estimation MSE under an $L_2$ Gaussian smoothness prior on the treatment effect trajectory.
 
 \paragraph{Choice of $\mathbf{Q}$.} This is a tuning parameter analogous to bandwidth in nonparametric regression. Marginal likelihood maximization, cross-validation, or calibration to the observed $\hat{\beta}_t$ variability are all viable selection methods.
 
-\paragraph{Why not full Bayesian inference?} A natural extension would specify priors on $\mathbf{Q}$ and perform full posterior inference via MCMC. The Kalman filter provides a practical middle ground: closed-form solutions, computational simplicity, and no prior elicitation beyond the state-space structure. The frequentist bootstrap provides valid inference without requiring researchers to defend Bayesian prior choices.
+\paragraph{Why not full Bayesian inference?} A natural extension would specify priors on $\mathbf{Q}$ and perform full posterior inference via MCMC. The Kalman filter provides a practical middle ground: closed-form solutions, computational simplicity, and no prior elicitation beyond the state-space structure.
 
 \paragraph{Derivative interpretation.} The derivative estimates $\widehat{\Delta\beta}^{\rm KS}_t$ inherit more from the smoothness assumption than the level estimates. With noisy observations, there is limited direct information about $\Delta\beta_t$---the prior plays a larger role. Researchers should interpret $\widehat{\Delta\beta}^{\rm KS}_t$ as ``the derivative under the smoothness assumption'' rather than a model-free estimate. The 78--99\% MSE reduction reflects that raw first differences are dominated by noise, so even a weak prior helps substantially.
 
@@ -300,7 +307,7 @@ can be maximized over $\mathbf{Q}$ to select the process noise automatically, el
 
 \section{Conclusion}
 
-Event study coefficient sequences are noisy observations of a smooth latent process with known, heteroskedastic measurement error. The Kalman smoother is the optimal linear estimator for this setting, and substantially outperforms competitive baselines---including James--Stein shrinkage, empirical Bayes, and Savitzky--Golay---for both level and derivative estimation. The MSE gains are particularly large for derivative estimation (98\% reduction), enabling researchers to visualize and interpret treatment effect dynamics with much greater precision. For parallel trends testing, the Kalman-based tests achieve correct size via parametric bootstrap and modest power improvements over the standard Wald test. The primary contribution is thus in \emph{estimation}---recovering smooth trajectories and their derivatives from noisy event study coefficients---rather than dramatic power gains for hypothesis testing.
+Event study coefficient sequences are noisy observations of a smooth latent process with known, heteroskedastic measurement error. The Kalman smoother is the optimal linear estimator for this setting, and substantially outperforms competitive baselines---including James--Stein shrinkage, empirical Bayes, and Savitzky--Golay---for both level and derivative estimation. The MSE gains are particularly large for derivative estimation (98\% reduction), enabling researchers to visualize and interpret treatment effect dynamics with much greater precision. For testing, the slope statistic responds to changes within the window and cannot distinguish a common offset from zero. The calibration guarantee depends on the specified sampling law.
 
 \bibliographystyle{apalike}
 \bibliography{references}
