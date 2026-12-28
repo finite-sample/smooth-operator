@@ -1,8 +1,10 @@
 ## Smooth Operator: Optimal Filtering of Event Study Estimates
 
-Event study designs estimate period-specific treatment effects β̂\_t with known standard errors from two-way fixed effects regressions. We treat the β̂\_t sequence as observations from a local linear trend state-space model and apply the Rauch–Tung–Striebel (Kalman) smoother to recover the treatment effect trajectory and its derivative. The approach uses the known, heteroskedastic regression standard errors as observation noise — a structural advantage over generic smoothing methods.
+Event study designs estimate period-specific treatment effects β̂\_t with estimated standard errors from two-way fixed effects regressions. We treat the β̂\_t sequence as observations from a local linear trend state-space model and apply the Rauch–Tung–Striebel (Kalman) smoother to recover the treatment effect trajectory and its derivative. The approach treats the regression standard errors as known when weighting observations.
 
 ## Key Results
+
+MSE reductions use the gradual path at N = 200 and σ = 1. We score 24 levels and 23 changes. For the change from t to t+1 we use the slope at t, except across the piecewise break where we difference the two fitted endpoints. Figure 1 plots each change at t+1.
 
 | Metric | Improvement |
 |---|---|
@@ -14,9 +16,9 @@ Event study designs estimate period-specific treatment effects β̂\_t with know
 
 ## Why This Works
 
-1. **The Kalman gain adapts to local precision.** When a period's β̂\_t has a large SE (few observations, noisy outcome), the smoother trusts the trend model. When the SE is tight, it trusts the data. Fixed-window smoothers (Savitzky–Golay, splines) cannot do this.
+1. **The Kalman gain adapts to local precision.** When a period's β̂\_t has a large SE (few observations, noisy outcome), the smoother trusts the trend model. When the SE is tight, it trusts the data. The unweighted Savitzky–Golay comparison uses the same weights at a given position regardless of precision.
 
-2. **Joint estimation of level and derivative.** The state vector is \[β\_t, Δβ\_t\]. The smoother gives you the rate of change of the treatment effect for free — and with 98% lower MSE than finite-differencing the raw estimates.
+2. **Joint estimation of level and derivative.** The state vector is \[β\_t, Δβ\_t\]. The slope describes the expected next change under the model. The initial level uses the first observation, so fixed-prior optimality and exact coverage do not follow for the implementation.
 
 3. **Pre-treatment tests.** A common offset leaves every fitted slope unchanged. A level test can detect it when zero is meaningful.
 
@@ -25,7 +27,7 @@ Event study designs estimate period-specific treatment effects β̂\_t with know
 ```
 ms/
   smoother_trends_sharper_tests.tex   # LaTeX source
-  smoother_trends_sharper_tests.pdf   # Compiled paper (14 pages, 4 figures, 3 tables)
+  smoother_trends_sharper_tests.pdf   # Compiled paper (4 figures, 5 tables)
 
 figs/
   paper_fig1.pdf                      # Fig 1: Illustrative examples (4 DGPs)
@@ -45,16 +47,15 @@ scripts/
 pip install numpy pandas scipy matplotlib scikit-learn
 ```
 
-No R dependencies. No PyTorch. Everything runs in base scientific Python.
+Run the regression tests with `python -m pytest scripts` after installing pytest.
 
 ### Running
 
 ```bash
-cd scripts
-python paper_simulation.py
+python scripts/paper_simulation.py
 ```
 
-Takes ~5 minutes. Produces:
+Produces all five tables and four figures, including
 - `tabs/table1_mse.csv`, `tabs/table2_size_power.csv`, `tabs/table3_sensitivity.csv`
 - `figs/paper_fig1.pdf` through `figs/paper_fig4.pdf`
 
@@ -80,7 +81,7 @@ Observation: β̂_t = H x_t + v_t,       v_t ~ N(0, σ̂²_t)
 F = [[1, 1], [0, 1]]     # local linear trend
 H = [1, 0]               # observe level only
 Q = diag(q_ℓ, q_s)       # process noise (tuning parameter)
-R_t = σ̂²_t               # KNOWN from TWFE regression
+R_t = σ̂²_t               # treated as known
 ```
 
 ### Conditional Monte Carlo inference
@@ -103,7 +104,7 @@ Our approach is complementary to Rambachan–Roth: they ask "how sensitive are c
 
 - **Smoothness assumption.** The local linear trend model assumes β\_t evolves smoothly. For sharp, immediate treatment effects, the smoother attenuates the jump and propagates some post-treatment signal backward. MSE is still reduced (70% for levels), but researchers should be aware of this.
 
-- **Independence across periods.** We assume β̂\_t are independent across t, which holds under standard TWFE with independent clusters. Serial correlation in the errors would require extending the observation noise model.
+- **Independence across periods.** The baseline simulations assume independent coefficient errors. Even with independent clusters, subtracting a shared reference induces correlation. Table 5 studies correlated errors for estimation only. Exclude the mechanically zero reference from tests and calibrate with the joint null law.
 
 - **Process noise Q.** The choice of Q = diag(q\_ℓ, q\_s) is a tuning parameter analogous to bandwidth in nonparametric regression. We provide recommended defaults and urge sensitivity analysis. Marginal likelihood or cross-validation selection of Q is a natural extension.
 

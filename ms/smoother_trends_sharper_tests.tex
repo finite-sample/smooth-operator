@@ -12,6 +12,7 @@
 \usepackage{float}
 
 \onehalfspacing
+\setlength{\emergencystretch}{2em}
 
 \newtheorem{assumption}{Assumption}
 \newtheorem{proposition}{Proposition}
@@ -25,16 +26,16 @@
 \maketitle
 
 \begin{abstract}
-Event study designs estimate a sequence of period-specific treatment effects $\hat{\beta}_t$ with known standard errors that vary across periods. We propose treating the $\hat{\beta}_t$ sequence as observations from a local linear trend state-space model and applying the Rauch--Tung--Striebel (Kalman) smoother---both in continuous form and in a piecewise form that breaks the state transition at the treatment date---to recover the underlying treatment effect trajectory and its derivative. The Kalman smoother reduces level MSE by 62--82\% (and by 79\% even for sharp step-function effects under piecewise smoothing) relative to raw estimates, substantially outperforming competitive baselines including James--Stein shrinkage (48\%), empirical Bayes (25\%), and Savitzky--Golay (56\%). The gains are largest for derivative estimation, where the Kalman smoother achieves 78--99\% MSE reduction versus 47\% for James--Stein and 74\% for Savitzky--Golay. At baseline, a pre-treatment slope test detects 14.7\% of simulated anticipation paths versus 10.7\% for the raw Wald test. Its rejection rate for a constant offset equals its false positive rate.
+Event study designs estimate a sequence of period-specific treatment effects $\hat{\beta}_t$ with known standard errors that vary across periods. We propose treating the $\hat{\beta}_t$ sequence as observations from a local linear trend state-space model and applying the Rauch--Tung--Striebel (Kalman) smoother---both in continuous form and in a piecewise form that breaks the state transition at the treatment date---to recover the underlying treatment effect trajectory and its derivative. Across five baseline paths, continuous smoothing reduces level MSE by 62--82\% and derivative MSE by 80--99\% relative to raw estimates. For an immediate effect, allowing a break cuts derivative MSE from 5.84 to 1.09 in units of $10^{-3}$. At baseline, a pre-treatment slope test detects 14.7\% of simulated anticipation paths versus 10.7\% for the raw Wald test. Its rejection rate for a constant offset equals its false positive rate.
 \end{abstract}
 
 \section{Introduction}
 
 Event study designs are among the most widely used tools in applied economics. The standard implementation estimates period-specific treatment effects $\hat{\beta}_t$ for periods around a treatment date, plots them with confidence intervals, and assesses whether the pre-treatment coefficients are jointly zero (the parallel trends test). This approach has well-known limitations. The period-specific estimates are noisy, their first differences are noisier still, and the standard joint test for parallel trends has limited power against economically meaningful alternatives \citep[see][for recent discussions]{roth2022pretest, rambachan2023more}.
 
-We observe that the sequence $\{\hat{\beta}_t\}$ is, by construction, a noisy time series with known, heteroskedastic observation noise: each $\hat{\beta}_t$ is normally distributed around the true $\beta_t$ with variance $\hat{\sigma}^2_t$ from the regression. The true treatment effect trajectory is a smooth function of time---evolving according to adoption, behavioral adjustment, or institutional change. This is precisely the setting for which the Kalman filter and smoother were designed: recovering a smooth latent state from noisy observations with known measurement error.
+We observe that the sequence $\{\hat{\beta}_t\}$ is, by construction, a noisy time series with known, heteroskedastic observation noise: we model each $\hat{\beta}_t$ as normally distributed around the true $\beta_t$ with variance $\hat{\sigma}^2_t$ from the regression. We consider treatment effect trajectories that vary smoothly within regimes---evolving according to adoption, behavioral adjustment, or institutional change. This is precisely the setting for which the Kalman filter and smoother were designed: recovering a smooth latent state from noisy observations with known measurement error.
 
-Our contribution is to formalize this connection, implement the Rauch--Tung--Striebel (RTS) smoother for event study coefficients, and demonstrate that it substantially outperforms not only raw estimates but also the natural competing approaches---parametric trend models, James--Stein shrinkage, empirical Bayes, and Savitzky--Golay---for estimation, with power gains that depend on the pre-treatment path. The key advantage is that the Kalman smoother uses the \emph{known heteroskedastic standard errors} to adapt its smoothing intensity period by period, while simultaneously estimating the treatment effect level and its rate of change.
+Our contribution is to formalize this connection, implement the Rauch--Tung--Striebel (RTS) smoother for event study coefficients, and compare its estimation error and pre-treatment power with alternatives across simulated paths. The key advantage is that the Kalman smoother uses the \emph{known heteroskedastic standard errors} to adapt its smoothing intensity period by period, while simultaneously estimating the treatment effect level and its rate of change.
 
 \subsection{Related Work}
 
@@ -51,11 +52,11 @@ $\hat{\boldsymbol\beta} \sim \mathcal{N}(\boldsymbol\beta, \boldsymbol\Sigma)$, 
 \end{assumption}
 
 \begin{remark}[Sources of Cross-Period Correlation in Event Studies]
-In practice, $\boldsymbol\Sigma$ has non-zero off-diagonal entries from two distinct sources: (i) every event-study coefficient $\hat{\beta}_t$ is estimated relative to a common omitted reference period (typically $t = -1$), which mechanically adds the reference-period variance $\sigma^2_{-1}$ to every off-diagonal covariance $\text{Cov}(\hat{\beta}_s, \hat{\beta}_t)$; and (ii) serial correlation in the panel errors or staggered adoption across cohorts induces time-decaying off-diagonal correlation across periods. Importantly, a shared reference-period shock shifts all periods by the same additive constant and therefore cancels out of all period-to-period differences $\hat{\beta}_t - \hat{\beta}_s$, leaving the Kalman smoother's relative trajectory and slope extraction invariant to common reference-period variance. When errors exhibit strong AR(1) serial correlation across event time, the exact full-VCV smoother in Equation~\eqref{eq:full_vcv} incorporates the off-diagonal terms of $\widehat{\boldsymbol\Sigma}$ directly (see Section~\ref{sec:limitations} and Table~\ref{tab:correlated}).
+In practice, off-diagonal entries can arise in two ways. (i) in a conventional design each estimated coefficient $\hat{\beta}_t$ is estimated relative to a common omitted reference period (typically $t = -1$), which, for independent period shocks, adds the reference-period variance $\sigma^2_{-1}$ to every off-diagonal covariance $\text{Cov}(\hat{\beta}_s, \hat{\beta}_t)$; and (ii) serial correlation in the panel errors or staggered adoption across cohorts induces time-decaying off-diagonal correlation across periods. Importantly, a shared reference-period shock shifts all periods by the same additive constant and therefore cancels out of all period-to-period differences $\hat{\beta}_t - \hat{\beta}_s$, so adding a common shock leaves fitted slopes unchanged at fixed weights. Changing the assumed covariance can change the weights. When errors exhibit strong AR(1) serial correlation across event time, the exact full-VCV smoother in Equation~\eqref{eq:full_vcv} incorporates the off-diagonal terms of $\widehat{\boldsymbol\Sigma}$ directly (see Section~\ref{sec:limitations} and Table~\ref{tab:correlated}).
 \end{remark}
 
 \begin{assumption}[Known Observation Noise]\label{a:known_se}
-The estimated covariance $\widehat{\boldsymbol\Sigma}$ (and diagonal variances $\hat{\sigma}^2_t$) are treated as known. For moderate $N$, estimation error in $\widehat{\boldsymbol\Sigma}$ is second-order relative to sampling error in $\hat{\boldsymbol\beta}$.
+The estimated covariance $\widehat{\boldsymbol\Sigma}$ (and diagonal variances $\hat{\sigma}^2_t$) are treated as known. The simulations supply the true covariance in the correctly specified case. They do not establish the accuracy of this approximation for estimated covariances.
 \end{assumption}
 
 \begin{remark}[Practical Considerations for Standard Errors]
@@ -81,7 +82,7 @@ The smoothness assumption is a regularization prior for \emph{estimation}, not a
 \mathbf{x}_{t+1} = \mathbf{F} \mathbf{x}_t + \mathbf{w}_t, \quad \mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{Q}) \label{eq:transition} \\
 \text{Observation:} \quad \hat{\beta}_t &= \mathbf{H} \mathbf{x}_t + v_t, \quad v_t \sim \mathcal{N}(0, \sigma^2_t) \label{eq:obs}
 \end{align}
-where $\mathbf{F} = \bigl(\begin{smallmatrix} 1 & 1 \\ 0 & 1 \end{smallmatrix}\bigr)$, $\mathbf{H} = (1 \;\; 0)$, and $\mathbf{Q} = \text{diag}(q_\ell, q_s)$, initialized at the first period of a regime with a diffuse prior $\mathbf{x}_1 \sim \mathcal{N}((\hat{\beta}_1, 0)', \text{diag}(100\hat{\sigma}^2_1, 100 q_s))$. The observation noise $\sigma^2_t$ is \emph{known} from the regression, so the Kalman gain adapts automatically: when $\sigma^2_t$ is large (imprecise estimate), the smoother trusts the trend model; when $\sigma^2_t$ is small, it tracks the data.
+where $\mathbf{F} = \bigl(\begin{smallmatrix} 1 & 1 \\ 0 & 1 \end{smallmatrix}\bigr)$, $\mathbf{H} = (1 \;\; 0)$, and $\mathbf{Q} = \text{diag}(q_\ell, q_s)$, initialized at the first period of a regime with a data-dependent initialization $\mathbf{x}_1 \sim \mathcal{N}((\hat{\beta}_1, 0)', \text{diag}(100\hat{\sigma}^2_1, 100 q_s))$. We treat the estimated observation variance $\sigma^2_t$ as known, so the Kalman gain adapts automatically: when $\sigma^2_t$ is large (imprecise estimate), the smoother trusts the trend model; when $\sigma^2_t$ is small, it tracks the data.
 
 \subsection{Rauch--Tung--Striebel Smoother and Piecewise Treatment Break}\label{sec:rts}
 
@@ -97,19 +98,11 @@ The RTS smoother runs the Kalman filter forward, then a backward pass to yield t
 When $\boldsymbol\Sigma = \text{diag}(\sigma^2_1, \ldots, \sigma^2_T)$, Equation~\eqref{eq:full_vcv} is algebraically identical to the sequential RTS smoother. Because $T$ in event studies is typically 15 to 40, the $T \times T$ linear solve in Equation~\eqref{eq:full_vcv} takes microseconds.
 
 \begin{proposition}[Optimality]\label{prop:optimal}
-Under Assumptions~\ref{a:normal}--\ref{a:smooth}, and given the process noise $\mathbf{Q}$, the RTS smoother (and Equation~\eqref{eq:full_vcv} under general $\boldsymbol\Sigma$) provides the minimum Bayes MSE linear estimate of $\beta_t$ and $\Delta\beta_t$ given $\{\hat{\beta}_1, \ldots, \hat{\beta}_T\}$ within the specified state-space model.
+Under the Gaussian state-space model with a fixed prior independent of observation errors, known process and observation covariances and independent state and observation noise, the smoother gives the conditional mean and hence minimizes expected squared error. Use Equation~\eqref{eq:full_vcv} for correlated observation errors.
 \end{proposition}
 
-\begin{remark}[Conditional Optimality]
-The result is conditional on the assumed $\mathbf{Q}$. With misspecified $\mathbf{Q}$ (the practical case, since $\mathbf{Q}$ is a tuning parameter), the smoother is MMSE for the assumed model, which may differ from the true data-generating process. Section~\ref{sec:sensitivity} quantifies the robustness to $\mathbf{Q}$ misspecification.
-\end{remark}
-
-\begin{remark}[Linear vs.\ Global Optimality]
-The Kalman smoother is the minimum MSE \emph{linear} estimator under the state-space model, regardless of the error distribution, requiring only finite second moments. It is also the global minimum MSE estimator (among all estimators, linear or nonlinear) if and only if all noises are Gaussian. With non-Gaussian errors (e.g., heavy tails), nonlinear estimators such as particle filters could in principle achieve lower MSE, though the practical gains in event study applications are likely small given CLT-based normality of $\hat{\beta}_t$ when the number of clusters is moderate.
-\end{remark}
-
-\begin{remark}[Target Estimand and Bias--Variance Tradeoff]
-The underlying causal estimand in each period $t$ remains the period-specific average treatment effect on the treated ($\beta_t = \text{ATT}_t$). Conditional on a fixed trajectory $\boldsymbol\beta$, the raw estimator $\hat{\beta}_t$ is unbiased ($\mathbb{E}[\hat{\beta}_t \mid \boldsymbol\beta] = \beta_t$), whereas the Kalman smoother is a linear shrinkage estimator $\hat{\boldsymbol\beta}^{\rm KS} = \mathbf{S}(\mathbf{Q}, \boldsymbol\Sigma)\hat{\boldsymbol\beta}$ that trades a small finite-sample smoothing bias wherever $\boldsymbol\beta$ bends ($\Delta^2 \beta_t \neq 0$) for a large reduction in sampling variance. Under the state-space prior $\boldsymbol\beta \sim \mathcal{N}(\mathbf{m}_0, \widetilde{\mathbf{H}}\boldsymbol\Omega\widetilde{\mathbf{H}}')$, the smoother is unconditionally unbiased and the posterior variances $[\mathbf{P}_{t|T}]_{11}$ yield exact 95\% Bayesian credible bands; under a fixed trajectory with sharp curvature, posterior bands reflect variance reduction around the smoothed curve rather than bias-adjusted frequentist confidence intervals.
+\begin{remark}[Scope of optimality]
+With the correct first and second moments the corresponding linear projection minimizes MSE among affine estimators. Gaussianity suffices for optimality among all estimators. The simulations use fixed paths, chosen process variances and an initial level centered on the first observation, which enters again in the first update. This gives the first observation 1.01 times its usual precision under diagonal noise. The posterior formulas describe the working model with that center held fixed. The proposition gives no guarantee of minimum risk or exact interval coverage for this implementation. Under a fixed path, smoothing can introduce bias near bends and jumps.
 \end{remark}
 
 \section{Competitive Baselines}\label{sec:baselines}
@@ -120,15 +113,15 @@ We compare the Kalman smoother against five alternatives that a researcher might
 
 \paragraph{Parametric linear trend.} Fit $\beta_t = a + bt$ by WLS (weighted by $1/\hat{\sigma}^2_t$) on pre-treatment periods and extrapolate. This is implicit whenever researchers ``control for a linear pre-trend.'' The derivative is a constant $b$.
 
-\paragraph{James--Stein shrinkage.} Shrink pre-treatment $\hat{\beta}_t$ toward zero by the factor $B = \max(0, 1 - (p-2)\bar{\sigma}^2 / \sum \hat{\beta}_t^2)$ where $p = T_{\rm pre}$ and $\bar{\sigma}^2$ is the pooled variance.
+\paragraph{James--Stein shrinkage.} Shrink pre-treatment $\hat{\beta}_t$ toward zero by the factor $B = \max(0, 1 - (p-2)\bar{\sigma}^2 / \sum \hat{\beta}_t^2)$ where $p = T_{\rm pre}$ and $\bar{\sigma}^2$ is the pooled variance. Post-treatment estimates remain raw, limiting the possible reduction in whole-path MSE.
 
-\paragraph{Empirical Bayes.} Assume $\beta_t \sim N(0, \tau^2)$ with $\tau^2$ estimated from the marginal variance of $\hat{\beta}_t$. The posterior mean is $(\tau^2 / (\tau^2 + \sigma^2_t)) \hat{\beta}_t$.
+\paragraph{Empirical Bayes.} Assume $\beta_t \sim N(0, \tau^2)$ with $\tau^2$ estimated by subtracting the mean noise variance from the centered sample variance (divisor equal to the number of periods), truncated at zero. We use pre-treatment periods for the pre-treatment estimates and the full series thereafter. A constant offset alone does not increase this variance estimate. The posterior mean is $(\tau^2 / (\tau^2 + \sigma^2_t)) \hat{\beta}_t$.
 
-\paragraph{Savitzky--Golay.} Local polynomial smoothing with polynomial order 3, the most common nonparametric smoother applied to event study figures.
+\paragraph{Savitzky--Golay.} Fit an unweighted cubic over seven periods and difference the fitted levels.
 
 \medskip
 
-The key distinctions of the Kalman smoother relative to these baselines are: (i) it uses the known $\sigma_t$ to adapt smoothing intensity period by period, unlike Savitzky--Golay or James--Stein; (ii) it respects the temporal ordering of $\hat{\beta}_t$, unlike EB or James--Stein which treat periods as exchangeable; (iii) it jointly estimates the derivative $\Delta\beta_t$, unlike all alternatives; and (iv) it does not impose a parametric functional form on $\beta_t$.
+The Kalman smoother uses both temporal ordering and observation precision. The baseline comparisons change several features at once, including whether the method allows a treatment break. They cannot isolate the effect of precision weighting.
 
 \section{Inference}\label{sec:inference}
 
@@ -136,7 +129,7 @@ The key distinctions of the Kalman smoother relative to these baselines are: (i)
 
 Smoothing correlates estimates across periods. We calibrate each statistic using the same simulated null paths.
 
-\paragraph{Wald tests.} The \emph{raw Wald} test uses $W = \sum_{t \le T_{\rm pre}} (\hat{\beta}_t / \hat{\sigma}_t)^2$. The \emph{Kalman Wald} test replaces $\hat{\beta}_t$ with smoothed $\hat{\beta}^{\rm KS}_t$ and their posterior SEs. The \emph{parametric slope} test uses the squared $t$-statistic on $b$ from the WLS fit. The \emph{EB Wald} test uses EB-shrunk estimates.
+\paragraph{Wald tests.} The \emph{raw Wald} test uses $W = \sum_{t \le T_{\rm pre}} (\hat{\beta}_t / \hat{\sigma}_t)^2$. The \emph{Kalman Wald} test replaces $\hat{\beta}_t$ with smoothed $\hat{\beta}^{\rm KS}_t$ and their posterior SEs. The \emph{parametric slope} test uses the squared $t$-statistic on $b$ from the WLS fit. The \emph{EB Wald} test uses EB-shrunk estimates. The slope test estimates the residual scale even though the simulation supplies the variances.
 
 \paragraph{Derivative-based test (new).} We propose
 \begin{equation}\label{eq:deriv_test}
@@ -164,16 +157,18 @@ This argument requires the correct conditional law. With correlated coefficients
 
 We set $T_{\rm pre} = T_{\rm post} = 12$. Treatment effects follow five patterns: \emph{no effect} ($\beta_t = 0$), \emph{gradual} (exponential ramp-up), \emph{immediate} (step function), \emph{fadeout} (exponential decay), and \emph{anticipation} (small pre-trend starting 3 periods before treatment). Standard errors are heteroskedastic (inflated in early and late periods). We consider four configurations: $(N, \sigma) \in \{(200, 1), (500, 1), (200, 2), (100, 1)\}$. Results are based on 1{,}000 simulations with $B = 499$ conditional draws per sample for testing.
 
+We score levels over 24 periods and changes over the 23 observed intervals. For the change $\beta_{t+1}-\beta_t$, we use the smoothed slope at $t$, the drift in Equation~\eqref{eq:transition}. The level innovation can make the realized change differ from that drift. For the piecewise fit we use the difference of fitted levels across the break. The other methods use differences of fitted levels throughout. Figure~\ref{fig:example} plots changes at the ending date $t+1$. The pre-treatment statistic in Equation~\eqref{eq:deriv_test} uses all twelve fitted slope states as before.
+
 \subsection{Illustrative Example}
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{../figs/paper_fig1.pdf}
-\caption{Event study estimates for four treatment effect patterns. Top: level. Bottom: derivative. Gray = raw $\hat{\beta}_t$ with 95\% CIs. Orange = Savitzky--Golay. Blue = continuous Kalman smoother with 95\% posterior bands. Green dash-dotted = piecewise Kalman smoother (breaking at the treatment date). Dashed black = truth. Red vertical line = treatment date.}
+\caption{Event study estimates for four treatment effect patterns. Top: level. Bottom: derivative. Gray = raw $\hat{\beta}_t$ with 95\% CIs. Orange = Savitzky--Golay. Blue = continuous Kalman smoother with pointwise working-model bands ($\pm 1.96$ state standard deviations). Green dash-dotted = piecewise Kalman smoother (breaking at the treatment date). Dashed black = truth. Red vertical line = treatment date.}
 \label{fig:example}
 \end{figure}
 
-The derivative panels in Figure~\ref{fig:example} are particularly striking: the raw first differences (gray) are pure noise, Savitzky--Golay (orange) oscillates wildly, while the Kalman slope (blue and green) tracks the true $\Delta\beta_t$ closely. In the \emph{immediate} and \emph{fadeout} panels, breaking the state transition at the treatment date (green dash-dotted curve) completely eliminates backward leakage of the jump into the pre-treatment period and captures the full height of the initial treatment impact at $t = 0$.
+In Figure~\ref{fig:example} the piecewise fit prevents post-treatment observations from influencing pre-treatment estimates. The estimated jump at $t=0$ still depends on two noisy fitted levels.
 
 \subsection{Estimation Efficiency}
 
@@ -185,20 +180,20 @@ Table~\ref{tab:mse} reports MSE for the baseline configuration ($N = 200$, $\sig
 \input{../tabs/table1_mse.tex}
 \end{table}
 
-First, both the continuous and piecewise Kalman smoothers achieve the lowest level MSE across all non-trivial patterns (gradual, immediate, fadeout, anticipation). Empirical Bayes achieves the lowest level MSE under no effect (0.89 vs.\ Kalman's 4.38) because EB shrinks toward zero, which is the truth under this pattern. But EB's advantage reverses under treatment: its level MSE is 3--4$\times$ Kalman's for gradual and anticipation, because shrinking toward zero is the wrong target when effects are nonzero.
+First, one of the two Kalman smoothers achieves the lowest level MSE across all non-trivial patterns (gradual, immediate, fadeout, anticipation). Empirical Bayes achieves the lowest level MSE under no effect (0.89 vs.\ Kalman's 4.38) because EB shrinks toward zero, which is the truth under this pattern. But EB's advantage reverses under treatment: its level MSE is about 4--5$\times$ the continuous smoother's for gradual and anticipation, because shrinking toward zero is the wrong target when effects are nonzero.
 
-Second, for patterns with a sharp discontinuity at treatment onset (\emph{immediate} and \emph{fadeout}), the piecewise Kalman smoother ($\text{Kalman}_{\rm pw}$) improves substantially even over the continuous Kalman smoother, reducing level MSE from 7.29 to 5.12 (immediate) and from 9.34 to 5.15 (fadeout), and reducing derivative MSE by 82--89\% relative to continuous smoothing (from 5.84 to 1.07 for immediate, and from 9.78 to 1.10 for fadeout). By respecting the known structural break at the treatment date, piecewise smoothing avoids smoothing across the jump while preserving within-regime smoothing efficiency.
+Second, for patterns with a sharp discontinuity at treatment onset (\emph{immediate} and \emph{fadeout}), the piecewise Kalman smoother ($\text{Kalman}_{\rm pw}$) improves substantially even over the continuous Kalman smoother, reducing level MSE from 7.29 to 5.12 (immediate) and from 9.34 to 5.15 (fadeout), and reducing derivative MSE by 81--89\% relative to continuous smoothing (from 5.84 to 1.09 for immediate, and from 9.80 to 1.12 for fadeout). By respecting the known structural break at the treatment date, piecewise smoothing avoids smoothing across the jump while preserving within-regime smoothing efficiency.
 
 Third, the parametric linear model is catastrophic for level estimation when the true trajectory is nonlinear: its MSE is 95.91 for the gradual pattern, nearly 4$\times$ worse than raw estimates. This is the price of imposing the wrong parametric structure.
 
-Fourth, the Kalman smoothers dominate for derivative estimation, with MSE 2--14$\times$ lower than the next-best non-Kalman alternative across patterns. This is the margin where temporal structure matters most: James--Stein and EB treat periods as exchangeable and cannot extract the sequential signal that the Kalman smoother uses.
+Fourth, the continuous smoother has lower derivative MSE than the linear trend for gradual effects (0.81 versus 1.81), but the linear trend wins under no effect (0.18 versus 0.30).
 
-Figure~\ref{fig:mse} shows that these gains persist across sample sizes and noise levels, including at $N = 500$ where the raw estimates are already relatively precise.
+Figure~\ref{fig:mse} compares five methods for the gradual path across configurations.
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{../figs/paper_fig2.pdf}
-\caption{(a) Level MSE across configurations for the gradual pattern. (b) Derivative MSE at baseline for all methods.}
+\caption{(a) Level MSE across configurations for the gradual pattern. (b) Derivative MSE at baseline for the same five methods.}
 \label{fig:mse}
 \end{figure}
 
@@ -252,26 +247,23 @@ We recommend the following diagnostics before applying the Kalman smoother.
 
 \paragraph{Independence.} Extract the variance-covariance matrix $\text{Var}(\hat{\boldsymbol\beta})$ from the TWFE regression. If $\max_{s \neq t}|\text{corr}(\hat{\beta}_s, \hat{\beta}_t)| > 0.1$, consider extending the observation model to use the full VCV rather than assuming diagonal noise.
 
-\paragraph{Normality.} Q-Q plot the standardized residuals $\hat{\beta}_t / \hat{\sigma}_t$. With $\geq 30$ clusters, normality is typically satisfied by the CLT.
-
-\paragraph{Smoothness.} Plot the standardized innovations $e_t = (\hat{\beta}_t - \mathbf{H} \hat{\mathbf{x}}_{t|t-1}) / \sqrt{S_t}$ from the Kalman filter forward pass. Under correct specification, these should be approximately i.i.d.\ $N(0,1)$. Positive autocorrelation in $e_t$ suggests $\mathbf{Q}$ is too small (undersmoothing); negative autocorrelation suggests $\mathbf{Q}$ is too large.
+\paragraph{Normality and smoothness.} The ratios $\hat{\beta}_t / \hat{\sigma}_t$ include the signal. Instead, inspect standardized innovations $e_t/\sqrt{S_t}$, where $e_t = \hat{\beta}_t - \mathbf{H} \hat{\mathbf{x}}_{t|t-1}$ and $S_t$ is the innovation variance. Omit the first innovation, which is zero by construction. Persistent runs of one sign can indicate excessive smoothing when $\mathbf{Q}$ is too small.
 
 \paragraph{Formal specification tests.} Three standard tests formalize the visual diagnostics. The Ljung-Box test detects autocorrelation in standardized innovations; rejection suggests $\mathbf{Q}$ misspecification. The Jarque-Bera test detects non-normality; heavy tails indicate that robust Kalman variants (replacing squared loss with Huber loss) may improve robustness. A CUSUM test on cumulative innovations detects structural instability; sustained departures suggest the smoothness assumption is violated by discrete jumps. With $T \approx 24$ periods, power for these tests is limited, so we recommend them as supplements to visual inspection rather than formal gatekeepers.
 
-\paragraph{$\mathbf{Q}$ selection via marginal likelihood.} The marginal log-likelihood
+\paragraph{$\mathbf{Q}$ selection via marginal likelihood.} With a fixed prior, the Gaussian log-likelihood up to a constant
 \begin{equation}
 \log L(\mathbf{Q}) = -\frac{1}{2} \sum_{t=1}^T \left( \log S_t + e_t^2 / S_t \right)
 \end{equation}
-can be maximized over $\mathbf{Q}$ to select the process noise automatically, eliminating the tuning parameter. This is the approach taken in state-space model estimation \citep{durbin2012time}. We recommend selecting $\mathbf{Q}$ via marginal likelihood maximization rather than relying on defaults. The defaults in Section~\ref{sec:sensitivity} are calibrated starting points, but data-driven selection via MLE is preferable when computationally feasible.
-
+can be maximized over $\mathbf{Q}$ \citep{durbin2012time}. With the data-dependent initialization this is a tuning criterion. The simulations hold $\mathbf{Q}$ fixed within each specification.
 
 \section{Discussion and Limitations}\label{sec:limitations}
 
 \paragraph{When the approach works best.} The Kalman smoother is most beneficial when standard errors vary across periods (so adaptive weighting matters), treatment effects evolve smoothly, and the researcher wants derivative estimates. It is least beneficial for sharp, immediate effects with precisely estimated coefficients.
 
-\paragraph{The smoothness prior and sharp effects.} For the immediate pattern, continuous smoothing across the treatment threshold reduces level MSE by 70\%, but attenuates the jump and propagates some post-treatment signal backward. Breaking the state transition at the treatment date via piecewise smoothing ($\text{Kalman}_{\rm pw}$) eliminates this leakage completely and reduces level MSE by 79\% (to 5.12) and derivative MSE by 98\% (to 1.07). We recommend piecewise smoothing whenever an immediate treatment impact is plausible.
+\paragraph{The smoothness prior and sharp effects.} For the immediate pattern, continuous smoothing across the treatment threshold reduces level MSE by 70\%, but attenuates the jump and propagates some post-treatment signal backward. Breaking the state transition at the treatment date via piecewise smoothing ($\text{Kalman}_{\rm pw}$) eliminates this leakage completely and reduces level MSE by 79\% (to 5.12) and derivative MSE by 98\% (to 1.09). We recommend piecewise smoothing whenever an immediate treatment impact is plausible.
 
-\paragraph{Robustness to adversarial DGPs.} The simulation DGPs in Table~\ref{tab:mse} include several trajectories where the local linear trend prior is well-matched within regimes. To assess robustness, Table~\ref{tab:adversarial} reports MSE for adversarial patterns: a sawtooth (high-frequency oscillation alternating between 0 and 0.3) and multiple discrete post-treatment steps (effects of 0.2, 0.4, 0.1 in successive intervals), alongside the immediate step function. For the sawtooth, the Kalman smoother still achieves a 36--37\% level MSE reduction relative to raw estimates even though the smoother cannot track period-by-period sign reversals. For the multi-step pattern, level MSE falls by 70\% (to 7.48) and derivative MSE falls by 87--88\%. These results reflect the bias--variance tradeoff inherent in any smoothing approach: the smoother sacrifices ability to track highest-frequency oscillations in exchange for large variance reductions.
+\paragraph{Robustness to adversarial DGPs.} The simulation DGPs in Table~\ref{tab:mse} include several trajectories where the local linear trend prior is well-matched within regimes. To assess robustness, Table~\ref{tab:adversarial} reports MSE for adversarial patterns: a sawtooth (high-frequency oscillation alternating between 0 and 0.3) and multiple discrete post-treatment steps (effects of 0.2, 0.4, 0.1 in successive intervals), alongside the immediate step function. For the sawtooth, the Kalman smoother still achieves a 36--37\% level MSE reduction relative to raw estimates even though the smoother cannot track period-by-period sign reversals. For sawtooth changes, continuous smoothing barely improves on raw differences (46.61 versus 48.40), while EB achieves 24.71. For the multi-step pattern, level MSE falls by 70\% (to 7.48) and derivative MSE falls by 87--88\%. These results reflect the bias--variance tradeoff inherent in any smoothing approach: the smoother sacrifices ability to track highest-frequency oscillations in exchange for large variance reductions.
 
 \begin{table}[H]
 \centering
@@ -279,7 +271,7 @@ can be maximized over $\mathbf{Q}$ to select the process noise automatically, el
 \input{../tabs/table4_adversarial.tex}
 \end{table}
 
-\paragraph{Cross-period correlation and full-VCV smoothing.} As noted in Section~2, event-study estimates exhibit off-diagonal covariance both from the shared omitted reference period ($t = -1$) and from potential serial correlation in the panel errors. While common reference-period variance cancels out of period-to-period differences, AR(1) serial correlation in the observation noise ($R_{st} = \sigma_s \sigma_t \rho^{|s-t|}$) reduces the effective number of independent observations. Table~\ref{tab:correlated} compares the baseline diagonal RTS smoother against the exact full-VCV Gaussian smoother in Equation~\eqref{eq:full_vcv}. Even under moderate-to-strong correlation ($\rho = 0.3$ to $0.5$), the diagonal smoother remains close to the exact full-VCV smoother (7.67 vs.\ 7.26 at $\rho = 0.3$; 10.54 vs.\ 9.52 at $\rho = 0.5$ for the gradual pattern), and incorporating the full covariance matrix via Equation~\eqref{eq:full_vcv} recovers the remaining efficiency gain exactly. For parallel trends testing under correlated errors, drawing bootstrap replicates $\hat{\boldsymbol\beta}^{(b)}_{\rm pre} \sim \mathcal{N}(\mathbf{0}, \widehat{\boldsymbol\Sigma}_{\rm pre})$ from the full pre-treatment covariance matrix preserves exact size.
+\paragraph{Cross-period correlation and full-VCV smoothing.} As noted in Section~2, event-study estimates exhibit off-diagonal covariance both from the shared omitted reference period ($t = -1$) and from potential serial correlation in the panel errors. While common reference-period variance cancels out of period-to-period differences, AR(1) serial correlation in the observation noise ($R_{st} = \sigma_s \sigma_t \rho^{|s-t|}$) reduces the effective number of independent observations. Table~\ref{tab:correlated} compares the baseline diagonal RTS smoother against the exact full-VCV Gaussian smoother in Equation~\eqref{eq:full_vcv}. Even under moderate-to-strong correlation ($\rho = 0.3$ to $0.5$), the diagonal smoother remains close to the exact full-VCV smoother (7.67 vs.\ 7.26 at $\rho = 0.3$; 10.54 vs.\ 9.52 at $\rho = 0.5$ for the gradual pattern), and the full covariance improves performance in these examples. The size guarantee requires exchangeability under the joint null. Plugging in an estimated covariance alone does not ensure this.
 
 \begin{table}[H]
 \centering
@@ -295,19 +287,19 @@ can be maximized over $\mathbf{Q}$ to select the process noise automatically, el
 
 \paragraph{Pre-testing concerns.} \citet{roth2022pretest} shows that conditioning on passing a pre-test distorts inference. Passing any of these tests leaves substantial room for violations. Sensitivity analysis remains important.
 
-\paragraph{Duality with \citet{rambachan2023more}.} Our state-space model and the sensitivity analysis of \citet{rambachan2023more} share a direct mathematical duality. Their smoothness class $\Delta^{\rm SD}(M)$ bounds the $L_\infty$ norm of the second difference of the confounding trend, $|(\delta_{t+1} - \delta_t) - (\delta_t - \delta_{t-1})| \le M$. In our local linear trend state-space model (when $q_\ell = 0$), the slope transition places a Gaussian prior on that exact second difference, $\Delta^2 \beta_{t+1} = w_{2,t} \sim \mathcal{N}(0, q_s)$, penalizing its $L_2$ norm with weight $1/q_s$. Thus \citet{rambachan2023more} bound worst-case identification bias under an $L_\infty$ smoothness restriction on unobserved confounding, whereas the Kalman smoother minimizes estimation MSE under an $L_2$ Gaussian smoothness prior on the treatment effect trajectory.
+\paragraph{Comparison with \citet{rambachan2023more}.} Our model and the sensitivity analysis of \citet{rambachan2023more} apply related smoothness restrictions to different quantities. Their smoothness class $\Delta^{\rm SD}(M)$ bounds the $L_\infty$ norm of the second difference of the confounding trend, $|(\delta_{t+1} - \delta_t) - (\delta_t - \delta_{t-1})| \le M$. In our local linear trend state-space model (when $q_\ell = 0$), the slope transition places a Gaussian prior on that exact second difference, $\Delta^2 \beta_{t+1} = w_{2,t} \sim \mathcal{N}(0, q_s)$, penalizing its $L_2$ norm with weight $1/q_s$. Thus \citet{rambachan2023more} bound worst-case identification bias under an $L_\infty$ smoothness restriction on unobserved confounding, whereas the Kalman smoother regularizes estimates with an $L_2$ Gaussian smoothness prior on the treatment effect trajectory.
 
 \paragraph{Choice of $\mathbf{Q}$.} This is a tuning parameter analogous to bandwidth in nonparametric regression. Marginal likelihood maximization, cross-validation, or calibration to the observed $\hat{\beta}_t$ variability are all viable selection methods.
 
 \paragraph{Why not full Bayesian inference?} A natural extension would specify priors on $\mathbf{Q}$ and perform full posterior inference via MCMC. The Kalman filter provides a practical middle ground: closed-form solutions, computational simplicity, and no prior elicitation beyond the state-space structure.
 
-\paragraph{Derivative interpretation.} The derivative estimates $\widehat{\Delta\beta}^{\rm KS}_t$ inherit more from the smoothness assumption than the level estimates. With noisy observations, there is limited direct information about $\Delta\beta_t$---the prior plays a larger role. Researchers should interpret $\widehat{\Delta\beta}^{\rm KS}_t$ as ``the derivative under the smoothness assumption'' rather than a model-free estimate. The 78--99\% MSE reduction reflects that raw first differences are dominated by noise, so even a weak prior helps substantially.
+\paragraph{Derivative interpretation.} The derivative estimates $\widehat{\Delta\beta}^{\rm KS}_t$ inherit more from the smoothness assumption than the level estimates. With noisy observations, there is limited direct information about $\Delta\beta_t$---the prior plays a larger role. Researchers should interpret $\widehat{\Delta\beta}^{\rm KS}_t$ as ``the derivative under the smoothness assumption'' rather than a model-free estimate. The 80--99\% MSE reduction reflects that raw first differences are dominated by noise, so even a weak prior helps substantially.
 
 \paragraph{Replication materials.} Code and replication materials are available at \url{https://github.com/finite-sample/smooth-operator}.
 
 \section{Conclusion}
 
-Event study coefficient sequences are noisy observations of a smooth latent process with known, heteroskedastic measurement error. The Kalman smoother is the optimal linear estimator for this setting, and substantially outperforms competitive baselines---including James--Stein shrinkage, empirical Bayes, and Savitzky--Golay---for both level and derivative estimation. The MSE gains are particularly large for derivative estimation (98\% reduction), enabling researchers to visualize and interpret treatment effect dynamics with much greater precision. For testing, the slope statistic responds to changes within the window and cannot distinguish a common offset from zero. The calibration guarantee depends on the specified sampling law.
+Event study coefficient sequences are noisy observations of a smooth latent process with known, heteroskedastic measurement error. In our baseline gradual example the continuous smoother reduces derivative MSE by 98\% relative to raw first differences. Allowing a break helps at sharp treatment onsets. Under no effect, empirical Bayes achieves the lowest level MSE and the linear trend the lowest derivative MSE. For testing, the slope statistic responds to changes within the window and cannot distinguish a common offset from zero. The calibration guarantee depends on the specified sampling law.
 
 \bibliographystyle{apalike}
 \bibliography{references}

@@ -27,13 +27,8 @@ OUT_TABS = ROOT / "tabs"
 
 
 def true_derivative(arr):
-    """
-    Compute forward differences for derivative comparison.
-
-    The Kalman state's slope component represents a forward difference,
-    so the truth target should match: d[t] = arr[t] - arr[t-1].
-    """
-    return np.diff(arr, prepend=arr[0])
+    """One change per observed interval, indexed by its left endpoint."""
+    return np.diff(arr)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -146,11 +141,9 @@ class KalmanSmoother:
         l_post, s_post, lse_post, sse_post, Ps_post = self.smooth(
             bhat[T_pre:], se[T_pre:]
         )
-        s_post_adj = s_post.copy()
-        s_post_adj[0] = l_post[0] - l_pre[-1]
         return (
             np.concatenate([l_pre, l_post]),
-            np.concatenate([s_pre, s_post_adj]),
+            np.concatenate([s_pre, s_post]),
             np.concatenate([lse_pre, lse_post]),
             np.concatenate([sse_pre, sse_post]),
             Ps_pre + Ps_post,
@@ -250,7 +243,8 @@ def savgol_smooth(bhat, span=0.3):
     w = min(w, T - 2)
     if w < 5:
         return bhat.copy(), true_derivative(bhat)
-    return savgol_filter(bhat, w, 3), savgol_filter(bhat, w, 3, deriv=1)
+    level = savgol_filter(bhat, w, 3)
+    return level, true_derivative(level)
 
 
 def parametric_linear(bhat, se, T_pre):
@@ -268,7 +262,7 @@ def parametric_linear(bhat, se, T_pre):
         return bhat.copy(), true_derivative(bhat)
     b = (sw * swty - swt * swy) / denom
     a = (swy - b * swt) / sw
-    return a + b * t, np.full(T, b)
+    return a + b * t, np.full(T - 1, b)
 
 
 def james_stein(bhat, se, T_pre):
@@ -382,7 +376,7 @@ def simulate_panel_twfe(T_pre, T_post, n_units, sigma, pattern, rng):
     Returns:
         bhat: TWFE coefficient estimates
         se: cluster-robust standard errors
-        beta_true: true treatment effect trajectory
+        beta_true: effect relative to the last pre-treatment period
     """
     T = T_pre + T_post
     beta_true = true_effect(T_pre, T_post, pattern)
@@ -422,7 +416,7 @@ def simulate_panel_twfe(T_pre, T_post, n_units, sigma, pattern, rng):
             se[t] = np.sqrt(var_t + var_c)
 
     se = np.maximum(se, 1e-6)
-    return bhat, se, beta_true
+    return bhat, se, beta_true - beta_true[ref]
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -542,10 +536,13 @@ def apply_method(mname, bhat, se, T_pre, ks):
         return savgol_smooth(bhat)
     elif mname == "Kalman smoother":
         lvl, slp, _, _, _ = ks.smooth(bhat, se)
-        return lvl, slp
+        return lvl, slp[:-1]
     elif mname == "Kalman (piecewise)":
         lvl, slp, _, _, _ = ks.smooth_piecewise(bhat, se, T_pre)
-        return lvl, slp
+        # No state transition spans the break. Use the two endpoint levels.
+        changes = slp[:-1].copy()
+        changes[T_pre - 1] = lvl[T_pre] - lvl[T_pre - 1]
+        return lvl, changes
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -844,7 +841,7 @@ if __name__ == "__main__":
                 bh, se = simulate_bhat(bt, 200, 1.0, rng)
                 lvl, slp, _, _, _ = sm.smooth(bh, se)
                 ml.append(np.mean((lvl - bt) ** 2))
-                md.append(np.mean((slp - td) ** 2))
+                md.append(np.mean((slp[:-1] - td) ** 2))
             t3_rows.append(
                 {
                     "q_level": ql,
@@ -1101,7 +1098,7 @@ if __name__ == "__main__":
         bt = true_effect(T_PRE, T_POST, pattern)
         bh, se = simulate_bhat(bt, 200, 1.0, rng)
         lvl, slp, lse, sse, _ = KS.smooth(bh, se)
-        lvl_pw, slp_pw, _, _, _ = KS.smooth_piecewise(bh, se, T_PRE)
+        lvl_pw, slp_pw = apply_method("Kalman (piecewise)", bh, se, T_PRE, KS)
         ll, ld = savgol_smooth(bh)
         t = np.arange(len(bh)) - T_PRE
         td = true_derivative(bt)
@@ -1133,6 +1130,9 @@ if __name__ == "__main__":
         ax.grid(True, alpha=0.2)
 
         ax = axes[1, i]
+        # Display each change at the date it arrives, including the jump at 0.
+        t = t[1:]
+        slp, sse = slp[:-1], sse[:-1]
         ax.scatter(t, true_derivative(bh), s=10, color="gray", alpha=0.4)
         ax.plot(t, td, "k--", lw=2, label="True $\\Delta\\beta_t$")
         ax.plot(t, ld, color="#f28e2b", lw=1.5, alpha=0.8, label="Savitzky-Golay")
